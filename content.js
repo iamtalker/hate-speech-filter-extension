@@ -200,15 +200,30 @@
 
     if (document.documentElement) scanAll(document.documentElement);
 
+    // 이미 검사한 요소의 글자가 나중에 바뀌면(React 등이 글자만 갈아 끼우는 경우) 검사 완료 표시를 지우고 다시 검사한다.
+    // 이미 가린 요소, 이 스크립트가 만든 배지·래퍼 안은 건드리지 않는다.
+    function rescanTextOf(textNode) {
+      const parent = textNode.parentElement;
+      const block = parent && parent.closest(BLOCK_SELECTOR);
+      if (!block || block.dataset.hsfBlurred || isInIgnoredContext(block)) return;
+      delete block.dataset.hsfProcessed;
+      delete block.dataset.hsfNickChecked;
+      scanAll(block);
+    }
+
     observer = new MutationObserver((mutations) => {
       for (const mut of mutations) {
+        if (mut.type === "characterData") {
+          rescanTextOf(mut.target);
+          continue;
+        }
         for (const node of mut.addedNodes) {
           if (node.nodeType === 1) scanAll(node);
-          else if (node.nodeType === 3 && node.parentElement) scanAll(node.parentElement);
+          else if (node.nodeType === 3) rescanTextOf(node);
         }
       }
     });
-    observer.observe(document.documentElement, { childList: true, subtree: true });
+    observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
 
     if (!domReady) {
       readyHandler = () => {

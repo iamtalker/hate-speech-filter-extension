@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head><meta charset="utf-8"><title>content.js 시험</title>
+<script>
+// 확장 프로그램 API 흉내: 시험용 설정을 돌려준다
+window.chrome = {
+  storage: {
+    sync: { get: (key, cb) => setTimeout(() => cb({ hsfSettings: {
+      enabled: true, displayMode: "blur",
+      categories: [{ id: "t", label: "시험", enabled: true, groupTerms: [], explicitSlurs: ["나쁜말"], ambiguousSlurs: [] }],
+      blockedNicknames: ["악플러"], blockedPages: [], excludedSites: []
+    } }), 0) },
+    onChanged: { addListener() {} }
+  }
+};
+</script>
+<script src="../wordlists.js"></script>
+<script src="../settings-utils.js"></script>
+<script src="../content.js"></script>
+</head>
+<body>
+<p id="static">처음부터 있던 나쁜말 문장</p>
+<p id="clean">평범한 문장입니다</p>
+<p id="later">아직 평범한 문장</p>
+<p id="chardata">이것도 평범한 문장</p>
+<div id="feed"></div>
+<ul><li id="row"><span>악플러</span> 님의 댓글</li><li id="okrow"><span>착한사람</span> 님의 댓글</li></ul>
+<pre id="result">실행 중</pre>
+<script>
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const blurred = el => !!el.querySelector(".hsf-badge");
+(async () => {
+  await wait(100);
+  const out = [];
+  const check = (ok, name) => out.push((ok ? "PASS " : "FAIL ") + name);
+  check(blurred(document.getElementById("static")), "처음부터 있던 혐오 표현을 가린다");
+  check(!blurred(document.getElementById("clean")), "평범한 문장은 그대로 둔다");
+  const p = document.createElement("p"); p.textContent = "나중에 붙은 나쁜말"; document.getElementById("feed").appendChild(p);
+  document.getElementById("later").textContent = "글자가 바뀌어 나쁜말이 됨";
+  document.getElementById("chardata").firstChild.nodeValue = "글자 노드만 바뀌어 나쁜말이 됨";
+  await wait(50);
+  check(blurred(p), "나중에 붙은 요소의 혐오 표현을 가린다");
+  check(blurred(document.getElementById("later")), "이미 검사한 요소의 글자가 바뀌면 다시 검사한다");
+  check(blurred(document.getElementById("chardata")), "글자 노드의 값만 바뀌어도 다시 검사한다");
+  check(document.getElementById("row").classList.contains("hsf-removed"), "차단한 닉네임의 줄을 숨긴다");
+  check(!document.getElementById("okrow").classList.contains("hsf-removed"), "다른 닉네임의 줄은 둔다");
+  const badge = document.querySelector("#static .hsf-badge"), inner = document.querySelector("#static .hsf-inner");
+  badge.click(); await wait(10);
+  check(document.querySelectorAll("#static .hsf-badge").length === 1, "가린 요소를 다시 가리지 않는다(배지 하나)");
+  check(!inner.classList.contains("hsf-hidden-content"), "배지를 누르면 보인다");
+  document.getElementById("result").textContent = out.join("\n") + "\nDONE";
+})();
+</script>
+</body>
+</html>

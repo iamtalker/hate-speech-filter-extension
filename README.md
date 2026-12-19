@@ -86,7 +86,12 @@ wordpacks/            선택 설치용 확장 단어 팩 (패키지에 포함, �
 package.ps1          크롬 웹 스토어용 zip 생성 스크립트 (zip은 dist/에 생성)
 PRIVACY.md           개인정보처리방침 (스토어 등록용)
 STORE_LISTING.md      스토어 등록용 설명문/체크리스트 초안
+tests/               content.js 동작 시험 (node tests/run-tests.mjs, 머리 없는 Edge·Chrome으로 실행)
 ```
+
+## 시험
+
+`node tests/run-tests.mjs` — `tests/content.test.html`을 머리 없는 Edge(없으면 Chrome, 경로는 `BROWSER` 환경 변수로 지정 가능)로 열어 확인합니다: 처음부터 있던 혐오 표현 가리기, 평범한 문장 그대로 두기, 나중에 붙은 요소, 이미 검사한 요소의 글자가 바뀐 경우, 글자 노드만 바뀐 경우, 차단 닉네임 줄 숨기기, 중복으로 가리지 않기, 배지로 보기.
 
 ## Chrome 웹 스토어 등록
 
@@ -105,6 +110,10 @@ STORE_LISTING.md      스토어 등록용 설명문/체크리스트 초안
 ## 변경 이력
 
 버전별 상세 내용은 [Releases](https://github.com/iamtalker/hate-speech-filter-extension/releases)에서도 확인할 수 있습니다.
+
+### v1.13.4
+- **글자가 바뀐 요소를 다시 검사.** 한 번 검사한 요소에 나중에 글자가 들어오거나 바뀌면(React 같은 화면이 글자만 갈아 끼우는 경우, 글자 노드 값만 바뀌는 경우) 검사 완료 표시 때문에 다시 보지 않아 혐오 표현이 그대로 보이던 문제를 고침. 이미 가린 요소와 확장이 만든 배지 안은 건드리지 않음. 닉네임 검사도 같이 다시 함.
+- `tests/` 추가: 브라우저 동작 시험 9개(`node tests/run-tests.mjs`).
 
 ### v1.13.3
 - **Firefox 포팅 폐기.** `firefox/` 폴더를 제거하고 크롬 확장 하나만 관리함. 확장 코드는 바뀐 게 없고 저장소 구조와 README만 정리. 폐기 이유와 당시 코드 위치는 위 "Firefox는 지원하지 않습니다" 참고. 이전에 올린 `v1.13.2-firefox`, `v1.13.3-firefox` 릴리즈는 기록으로 남김.
