@@ -5,15 +5,16 @@
 // 확장 프로그램 API 흉내: 시험용 설정을 돌려준다
 window.chrome = {
   storage: {
-    sync: { get: (key, cb) => setTimeout(() => cb({ hsfSettings: {
+    sync: { get: (key, cb) => setTimeout(() => cb({ hsfSettings: window.hsfTestSettings = {
       enabled: true, displayMode: "blur",
-      categories: [{ id: "t", label: "시험", enabled: true, groupTerms: [], explicitSlurs: ["나쁜말"], ambiguousSlurs: [] }],
+      categories: [{ id: "t", label: "시험", enabled: true, groupTerms: ["집단"], explicitSlurs: ["나쁜말"], ambiguousSlurs: ["애매어"] }],
       blockedNicknames: ["악플러"], blockedPages: [], excludedSites: []
     } }), 0) },
-    onChanged: { addListener() {} }
+    onChanged: { addListener(fn) { window.hsfOnChanged = fn; } }
   }
 };
 </script>
+<link rel="stylesheet" href="../styles.css">
 <script src="../wordlists.js"></script>
 <script src="../settings-utils.js"></script>
 <script src="../content.js"></script>
@@ -24,6 +25,15 @@ window.chrome = {
 <p id="later">아직 평범한 문장</p>
 <p id="chardata">이것도 평범한 문장</p>
 <div id="feed"></div>
+<p id="lines">첫 줄 나쁜말 문장<br><br>둘째 줄 <b>평범</b>한 문장<br><br>셋째 줄 문장</p>
+<p id="nested"><b>안쪽 첫 줄<br>안쪽 나쁜말 줄<br>안쪽 셋째 줄</b></p>
+<p id="cross">집단 이야기<br>애매어 이야기</p>
+<p id="crossnested"><b>집단 이야기<br>애매어 이야기</b></p>
+<p id="both">앞쪽 나쁜말 <b>평범한 줄<br>안쪽 나쁜말</b></p>
+<p id="combo">평범한 줄<br>집단 애매어 줄</p>
+<p id="linelater">하나<br>둘<br>나쁜말 셋</p>
+<div id="outer">바깥 글자<p>문단 나쁜말<br>문단 둘째 줄</p></div>
+<p id="long"></p><script>document.getElementById("long").innerHTML = "가".repeat(3000) + "<br>" + "나".repeat(3000) + "<br>긴 글의 나쁜말";</script>
 <ul><li id="row"><span>악플러</span> 님의 댓글</li><li id="okrow"><span>착한사람</span> 님의 댓글</li></ul>
 <pre id="result">실행 중</pre>
 <script>
@@ -48,6 +58,31 @@ const blurred = el => !!el.querySelector(".hsf-badge");
   badge.click(); await wait(10);
   check(document.querySelectorAll("#static .hsf-badge").length === 1, "가린 요소를 다시 가리지 않는다(배지 하나)");
   check(!inner.classList.contains("hsf-hidden-content"), "배지를 누르면 보인다");
+  // <br>로 나뉜 줄 단위로 가리기
+  const covered = id => [...document.querySelectorAll("#" + id + " .hsf-inner")].map(e => e.textContent).join("|");
+  const badges = id => document.querySelectorAll("#" + id + " .hsf-badge").length;
+  check(covered("lines") === "첫 줄 나쁜말 문장", "<br>로 나뉜 글은 걸린 줄만 가린다");
+  check(covered("nested") === "안쪽 나쁜말 줄", "안쪽 태그의 <br>도 줄로 나눈다");
+  check(covered("cross") === "", "서로 다른 줄의 중립 단어와 모호한 표현은 묶지 않는다");
+  check(covered("crossnested") === "", "안쪽 태그에서도 서로 다른 줄은 묶지 않는다");
+  check(covered("both") === "앞쪽 나쁜말 |안쪽 나쁜말", "안쪽과 바깥쪽에 다 있으면 둘 다 가린다");
+  check(covered("combo") === "집단 애매어 줄", "같은 줄의 조합은 가린다");
+  check(covered("outer") === "문단 나쁜말", "바깥에 글자가 있어도 안쪽 문단의 걸린 줄만 가린다");
+  check(covered("long") === "긴 글의 나쁜말", "전체가 4000자를 넘어도 줄마다 검사한다");
+  const ll = document.getElementById("linelater");
+  ll.firstChild.nodeValue = "하나가 나쁜말로 바뀜"; await wait(50);
+  check(covered("linelater") === "하나가 나쁜말로 바뀜|나쁜말 셋" && badges("linelater") === 2, "다른 줄이 나중에 바뀌면 그 줄도 가리고, 이미 가린 줄은 겹쳐 가리지 않는다");
+  document.querySelector("#nested b").firstChild.nodeValue = "안쪽 첫 줄 수정"; await wait(50);
+  check(covered("nested") === "안쪽 나쁜말 줄" && badges("nested") === 1, "안쪽 줄을 다시 검사해도 겹쳐 가리지 않는다");
+
+  // 완전 삭제 모드, 설정을 바꿨을 때 원래대로 되돌리기
+  const before = "첫 줄 나쁜말 문장<br><br>둘째 줄 <b>평범</b>한 문장<br><br>셋째 줄 문장";
+  const change = s => window.hsfOnChanged({ hsfSettings: { newValue: Object.assign({}, window.hsfTestSettings, s) } }, "sync");
+  change({ displayMode: "remove" }); await wait(20);
+  const lines = document.getElementById("lines");
+  check(badges("lines") === 0 && lines.innerText.trim() === "둘째 줄 평범한 문장\n\n셋째 줄 문장", "완전 삭제는 걸린 줄과 그 뒤 줄바꿈만 없앤다");
+  change({ enabled: false }); await wait(20);
+  check(lines.innerHTML === before, "끄면 원래 글로 되돌아온다");
   document.getElementById("result").textContent = out.join("\n") + "\nDONE";
 })();
 </script>

@@ -54,6 +54,8 @@
     return !!el.closest("script, style, textarea, input, [contenteditable], .hsf-badge, .hsf-inner");
   }
 
+  const MAX_TEXT_LENGTH = 4000;
+
   function applyBlur(el, rule, mode) {
     if (el.dataset.hsfBlurred) return;
 
@@ -63,12 +65,26 @@
       return;
     }
 
-    const hiddenClass = mode === "hide" ? "hsf-hidden-full" : "hsf-hidden-content";
+    wrapNodes([...el.childNodes], rule, mode);
+    el.dataset.hsfBlurred = "1";
+  }
 
+  // 나란히 있는 노드들을 .hsf-inner로 감싸 가리고, 그 앞에 배지를 붙인다. ("remove"면 배지 없이 숨긴다)
+  function wrapNodes(nodes, rule, mode) {
+    if (!nodes.length) return;
     const inner = document.createElement("span");
-    inner.className = "hsf-inner " + hiddenClass;
     inner.dataset.hsfProcessed = "1";
-    while (el.firstChild) inner.appendChild(el.firstChild);
+    nodes[0].before(inner);
+
+    if (mode === "remove") {
+      inner.className = "hsf-inner hsf-removed";
+      inner.append(...nodes);
+      return;
+    }
+
+    const hiddenClass = mode === "hide" ? "hsf-hidden-full" : "hsf-hidden-content";
+    inner.className = "hsf-inner " + hiddenClass;
+    inner.append(...nodes);
 
     const badge = document.createElement("span");
     badge.className = "hsf-badge";
@@ -81,9 +97,69 @@
       badge.classList.toggle("hsf-badge-active", !hidden);
     });
 
-    el.appendChild(badge);
-    el.appendChild(inner);
-    el.dataset.hsfBlurred = "1";
+    inner.before(badge);
+  }
+
+  // 자식 노드를 <br> 기준으로 나눈다. breaks는 그 줄 뒤에 이어지는 <br>(과 그 사이 공백)이다.
+  function splitLines(el) {
+    const lines = [];
+    let line = { nodes: [], breaks: [] };
+    for (const node of el.childNodes) {
+      const isBreak = node.nodeName === "BR";
+      const isSpace = node.nodeType === 3 && !node.nodeValue.trim();
+      if (isBreak || (isSpace && line.breaks.length)) {
+        line.breaks.push(node);
+        continue;
+      }
+      if (line.breaks.length) {
+        lines.push(line);
+        line = { nodes: [], breaks: [] };
+      }
+      line.nodes.push(node);
+    }
+    lines.push(line);
+    return lines;
+  }
+
+  // 이미 가린 부분과 배지를 뺀 글자
+  function visibleText(node) {
+    if (node.nodeType === 3) return node.nodeValue;
+    if (node.nodeType !== 1 || node.matches("script, style, textarea, [contenteditable], .hsf-inner, .hsf-badge")) return "";
+    if (!node.querySelector(".hsf-inner")) return node.innerText || node.textContent || "";
+    return [...node.childNodes].map(visibleText).join("");
+  }
+
+  // <br>로 줄을 나눈 요소는 걸린 줄만 가린다.
+  // <b>첫 줄<br>둘째 줄</b>처럼 <br>이 더 안쪽에 있으면 안쪽 요소로 들어가서 나눈다.
+  function applyToLines(el, rules, mode) {
+    const nested = [];
+    const hits = [];
+    const check = (nodes, breaks) => {
+      const text = nodes.map(visibleText).join("").trim();
+      if (text.length < 2 || text.length > MAX_TEXT_LENGTH) return;
+      const rule = testMatch(text, rules);
+      // 완전 삭제일 때는 뒤따르는 줄바꿈도 함께 숨겨서 빈 줄이 남지 않게 한다.
+      if (rule) hits.push({ nodes: mode === "remove" ? [...nodes, ...breaks] : nodes, rule });
+    };
+
+    for (const line of splitLines(el)) {
+      let run = [];
+      for (const node of line.nodes) {
+        if (node.nodeType === 1 && node.querySelector("br")) {
+          check(run, []);
+          run = [];
+          nested.push(node);
+        } else {
+          run.push(node);
+        }
+      }
+      check(run, line.breaks);
+    }
+
+    for (const { nodes, rule } of hits) wrapNodes(nodes, rule, mode);
+    for (const child of nested) {
+      if (!isInIgnoredContext(child)) applyToLines(child, rules, mode);
+    }
   }
 
   function scan(root, rules, mode) {
@@ -96,9 +172,14 @@
       if (!isLeafBlock(el)) continue;
       if (isInIgnoredContext(el)) continue;
 
-      const text = (el.innerText || el.textContent || "").trim();
       el.dataset.hsfProcessed = "1";
-      if (text.length < 2 || text.length > 4000) continue;
+      if (el.querySelector("br")) {
+        applyToLines(el, rules, mode);
+        continue;
+      }
+
+      const text = (el.innerText || el.textContent || "").trim();
+      if (text.length < 2 || text.length > MAX_TEXT_LENGTH) continue;
 
       const rule = testMatch(text, rules);
       if (rule) applyBlur(el, rule, mode);
